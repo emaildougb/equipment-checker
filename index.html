@@ -1959,7 +1959,7 @@
    APP STATE
    ============================================================ */
 const APP = {
-  version: '2.57',
+  version: '2.59',
   data: null,        // loaded units.json
   screen: 'home',
   check: null,       // current in-progress check
@@ -2585,7 +2585,7 @@ function fleetHome() {
   const lookBtn = document.getElementById('home-btn-look');
   if (lookBtn) lookBtn.hidden = !(AUTH.state === 'in' && FLEET.data && !fleetLooking());
   const dEl = document.getElementById('fl-date');
-  if (dEl) dEl.textContent = flDayLabel(FLEET.data && FLEET.data.day);
+  if (dEl) dEl.textContent = flDayLabel();   // 2.58: calendar date, not the 07:30 check day
   const card = document.getElementById('fl-crew');
   if (!card) return;
   if (AUTH.state !== 'in' || !FLEET.data) { card.hidden = true; return; }
@@ -2611,7 +2611,7 @@ function fleetAsk(then) {
   const sch = d.me && d.me.scheduled;
   const mine = fleetMyCrew();
   const partners = c => ((fleetCrewInfo(c) || {}).people || []).filter(p => p.email !== AUTH.email).map(p => p.name);
-  let h = `<div class="fl-sheet-head"><div><div class="fl-sheet-date">${escapeHTML(flDayLabel(d.day))}</div><h2>Where are you today?</h2></div><button type="button" class="fl-x" onclick="fleetAskClose()" aria-label="Close">✕</button></div>`;
+  let h = `<div class="fl-sheet-head"><div><div class="fl-sheet-date">${escapeHTML(flDayLabel())}</div><h2>Where are you today?</h2></div><button type="button" class="fl-x" onclick="fleetAskClose()" aria-label="Close">✕</button></div>`;
   const best = mine || sch;
   if (best && FLEET_CREWS.includes(best)) {
     const ci = fleetCrewInfo(best) || {};
@@ -2721,7 +2721,7 @@ function renderFleetPicker() {
       ${kind === 'mine' ? `<button type="button" class="fl-give" data-give="${escapeHTML(r.rig)}">Give back ${escapeHTML(r.rig)}</button>` : ''}${extra}</div>`;
   };
   let h = `<div class="fl-mission">All ambulances must be checked daily for mission readiness.</div>
-    <div class="fl-bar"><span>${escapeHTML(flDayLabel(d.day))}</span><button type="button" class="fl-chip" id="fl-chg">${mine ? escapeHTML(mine) + ' · Station ' + escapeHTML(st) + ' · Change' : 'Pick your crew'}</button></div>`;
+    <div class="fl-bar"><span>${escapeHTML(flDayLabel())}</span><button type="button" class="fl-chip" id="fl-chg">${mine ? escapeHTML(mine) + ' · Station ' + escapeHTML(st) + ' · Change' : 'Pick your crew'}</button></div>`;
   h += `<div class="section-label">Your ambulances today</div>`;
   h += `<button type="button" class="sw-link" onclick="swOpen()">Switching rigs? What to bring over →</button>`;   // 2.46
   h += myRigs.length ? myRigs.map(r => row(r, 'mine')).join('') : `<p class="picker-intro">${mine ? 'Nothing picked yet. Tap an ambulance below to take it for ' + escapeHTML(mine) + ' today.' : 'Pick your crew first, then your ambulances.'}</p>`;
@@ -4884,6 +4884,7 @@ function itemRowHTML(it, compName, bagName, idx) {
           ${escapeHTML(it.name)}${it.operationalCheck ? '<span class="req-star">*</span>' : ''}
           <span class="item-qty">×${it.qty}</span>
           ${it.controlled ? '<span class="item-ctrl-badge">CTRL</span>' : ''}
+          ${it.note ? `<div class="item-note" style="font-size:12px;font-weight:600;color:var(--muted);margin-top:2px;">${escapeHTML(it.note)}</div>` : ''}
         </div>
         <div class="item-buttons">
           <button class="item-btn complete" type="button" data-item-status="complete">✓</button>
@@ -5984,11 +5985,46 @@ function updateProgress() {
 
 /* Collect every currently-flagged element on the page (abnormal/no without "fixed"). */
 /* 2.55: the topmost item on the check that still has no answer, in page order. Opens its section first. */
+/* 2.59: first out = the first rig claimed today at each station (51 and 52). Keys and the nitrous kit are only required there.
+   Items can also carry skipOn: ["M14"] (not required on those rigs, still shown on the master list). */
+function checkRigId(c) {
+  const a = ((APP.data && APP.data.ambulances) || []).find(x => x.id === c.unitId || x.name === c.unitName || x.id === c.unitName);
+  return a ? a.id : (c.unitId || c.unitName || '');
+}
+function firstOutRigs() {
+  const d = FLEET && FLEET.data; const out = new Set();
+  if (!d || !d.rigs) return out;
+  const best = {};
+  d.rigs.forEach(r => {
+    if (!r.claim || !r.claim.crew) return;
+    const st = ((d.crews || {})[r.claim.crew] || {}).station;
+    if (!st) return;
+    const t = Date.parse(r.claim.at) || 0;
+    if (!best[st] || t < best[st].t) best[st] = { rig: r.rig, t };
+  });
+  Object.values(best).forEach(b => out.add(b.rig));
+  return out;
+}
+function itemRequired(it, rig) {
+  if (it.skipOn && rig && it.skipOn.indexOf(rig) >= 0) return false;
+  if (it.firstOutOnly && !firstOutRigs().has(rig)) return false;
+  return true;
+}
 function firstUnfinishedEl() {
   const root = document.getElementById('check-body'); if (!root) return null;
-  const els = root.querySelectorAll('.check-row[data-key], .yn-row[data-tire], .red-tag-row, .op-check-row[data-op-comp]');
+  const els = root.querySelectorAll('.check-row[data-key], .yn-row[data-tire], .red-tag-row, .op-check-row[data-op-comp], .item-row[data-item]');
+  const rig = APP.check ? checkRigId(APP.check) : '';
   for (const el of els) {
     if (el.closest('.op-detail')) continue;
+    if (el.classList.contains('item-row')) {
+      if (el.classList.contains('narc-row') || el.classList.contains('psi-row')) continue;   // narcs and PSI have their own rules
+      const cmp = el.dataset.comp, itn = el.dataset.item;
+      const comp = (APP.check && APP.check._comps ? allComps(APP.check) : []).find(x => x.name === cmp);
+      const it = comp && [...(comp.items || []), ...((comp.bags || []).flatMap(b => b.items || []))].find(x => x.name === itn);
+      if (it && !itemRequired(it, rig)) continue;   // 2.59: not required on this rig
+      if (!el.querySelector('.item-btn.complete.active, .item-btn.abnormal.active')) return el;
+      continue;
+    }
     if (el.classList.contains('red-tag-row')) { const i = el.querySelector('input'); if (i && !i.value.trim()) return el; continue; }
     if (!el.querySelector('.active')) return el;
   }
@@ -6078,14 +6114,16 @@ function computeCompletionPct() {
         comp.specialChecks.forEach(sc => { total++; if (c.gurney?.[sc.label]) done++; });
       }
       if (!comp.optional) (comp.ynChecks || []).forEach(q => { total++; if (c.opChecks?.[`${comp.name}||||${q}`]) done++; });   // 2.46 (2.48: optional ones don't count)
-      const compItems = comp.items.length + (comp.bags || []).reduce((n, b) => n + b.items.length, 0);
+      const rig = checkRigId(c);
+      const reqNames = new Set([...(comp.items || []), ...((comp.bags || []).flatMap(b => b.items || []))].filter(it => itemRequired(it, rig)).map(it => it.name));
+      const compItems = reqNames.size;   // 2.59: only items required on this rig
       total += compItems;
       const cs = c.compartments[comp.name];
       if (cs) {
-        Object.values(cs.items || {}).forEach(it => { if (it.status) done++; });
+        Object.entries(cs.items || {}).forEach(([n, it]) => { if (it.status && reqNames.has(n)) done++; });
         (comp.bags || []).forEach(bag => {
           const bs = cs.bags?.[bag.name];
-          if (bs) Object.values(bs.items || {}).forEach(it => { if (it.status) done++; });
+          if (bs) Object.entries(bs.items || {}).forEach(([n, it]) => { if (it.status && reqNames.has(n)) done++; });
         });
       }
     });

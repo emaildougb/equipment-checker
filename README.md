@@ -2,7 +2,7 @@
 
 Equipment and property check submission tool for North Country EMS crews.
 
-**Version 2.57**
+**Version 2.59**
 
 ## Links
 
@@ -495,3 +495,14 @@ Doug 11/1: a check item is a problem (flag, email flag block, known problem popu
 - A check with a problem, or under 100%, is held and goes out in the combined 11 AM email, as before.
 - Needs ncems-checks Worker 1.17 (live now). Works with 1.16 too, but clean checks wait for 11 AM until the Worker is updated.
 - Changed index.html and README.md only
+
+## 2.58
+- Date line at the top shows the calendar date (today), not the 07:30 check day.
+
+## 2.59
+- Keys (Spare/Local Keys) and nitrous items are required only on the first out rig at each station (first rig claimed today at station 51 or 52). Other rigs skip them.
+- Items can be marked as not required on specific rigs (skipOn). Used for IV pump (only M25A and M25B carry one now) and Medic 14 MCI Bag, Diltiazem, nitrous items and IV pump.
+- Items can show a note under the name (used on the IV pump note).
+- Jump to unfinished now finds missing items inside compartments, not just the top-level rows.
+- Completion percentage counts only items required for that rig.
+- Changed index.html and README.md only. Works with ncems-checks Worker 1.17.
